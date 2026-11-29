@@ -1,95 +1,101 @@
-# Ring Buffer using a Shared Array Buffer
+# Ring Buffer using a SharedArrayBuffer
 
-I needed to communicate between a window and a worker, where the worker wouldn't have enough time
-to process incoming messages (there was 100% utilisation via a WASM app in the worker).
+A single-producer, single-consumer (SPSC) lock-free byte ring buffer backed by a `SharedArrayBuffer` and `Atomics`. Designed for streaming byte data from a main window thread to a Web Worker (including blocking reads via `Atomics.wait` when the worker runs busy loops or WASM).
 
-Shared Array Buffers (SAB) allow a window and workers to share a region of memory, but that memory can is
-a fixed size that is defined at the creation time of the SAB
+## Requirements & Cross-Origin Isolation
 
-# Usage
+Browsers require **Cross-Origin Isolation** to enable `SharedArrayBuffer`. Any server hosting this demo must serve pages and worker scripts with:
 
-## Create a Ring Buffer
-
-`RingBuffer.create(byteCount)` is a static method that creates a Ring Buffer of length 1024 bytes (and some header information)
-
-```
-const rb = RingBuffer.create(1024)
+```http
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
 ```
 
-## Re-initalize a Ring Buffer
+Node.js `>=20.0.0` is supported for running the included zero-dependency dev server and automated tests.
 
-`RingBuffer.from(sab)` is a static method to initialize a new instance of RingBuffer from an existing SAB. This is needed because it's impossible to pass the class over postMessage
+## Quick Start
 
-```
-onst rb1 = RingBuffer.create(1024)
+```bash
+# Start the local dev server (sets COOP/COEP headers on port 8080 by default)
+npm start
 
-const rb2 = RingBuffer.from(rb1.buffer)
-```
+# Run automated tests (wrap-around, Atomics/worker_threads, dev server headers)
+npm test
 
-## Access the Raw Buffer
-
-`buffer` will give you access to the raw Shared Array Buffer. It is not intended for general use.
-
-```
-const rb = RingBuffer.create(1024)
-
-rb.buffer
+# Run syntax check
+npm run check
 ```
 
-## Append Data to an Ring Buffer
+Then open `http://127.0.0.1:8080/` in a browser.
 
-`append(array, fillToMax = false)` adds data into the buffer. If there are more entries to append that space, an exception is thrown.
+## API Usage
 
-```
-const rb = RingBuffer.create(5)
+### Create a RingBuffer
 
-rb.append([1,2,3,4])
-```
+`RingBuffer.create(byteCount)` allocates a `SharedArrayBuffer` sized for `byteCount` bytes of payload plus internal atomic headers and state.
 
-The Ring Buffer will contain 1,2,3,4, with 1 element unfilled
+```js
+import RingBuffer from './ringbuffer.js';
 
-If the `append` method is called with `fillToMax: true` and the input array is too large, it add all the items it can and return what
-was not added to the buffer.
-
-```
-const rb = RingBuffer.create(5)
-
-rb.append([1,2,3,4]);
-rb.append([5,6,7], true); // => [6, 7]
+const rb = RingBuffer.create(1024);
 ```
 
-### Read a byte of data from Ring Buffer
+### Re-initialize a RingBuffer in a Worker
 
-`read()` reads a byte of data from the Ring Buffer, and advances the internal pointer to the next entry. Returns `undefined` when there are no more entries to read.
+`RingBuffer.from(sab)` wraps an existing `SharedArrayBuffer` passed over `postMessage`.
 
-```
-const rb = RingBuffer.create(1024)
-rb.append([1,2,3,4])
+```js
+// Main thread
+worker.postMessage(rb.buffer);
 
-const byte = rb.read() // 1
-const nextByte = rb.read() // 2
-```
-
-### Read all the remaining bytes in the Ring Buffer
-
-`readToHead()` is a generator that returns an iterator of the bytes that have not yet been read from the buffer.
-
-```
-const rb = RingBuffer.create(1024)
-rb.append([1,2,3,4])
-
-const byte = rb.read() // 1
-const bytes = [...rb.readToHead()] // [2, 3, 4]
+// Worker thread
+onmessage = (event) => {
+  const rb = RingBuffer.from(event.data);
+};
 ```
 
-### Clear the Ring Buffer
+### Access the Raw Buffer
 
-`clear()` will reset the internal readIndex and writeIndex, effectively emptying the Buffer.
+`rb.buffer` returns the underlying `SharedArrayBuffer`.
 
+```js
+const sab = rb.buffer;
 ```
-const rb = RingBuffer.create(1024)
-rb.append([1,2,3,4])
 
-rb.clear()
-const byte = rb.read() // undefined
+### Append Data to a RingBuffer
+
+`append(data, attemptToFill = false)` appends bytes from an `Array` or `Uint8Array`. If `attemptToFill` is `false` (default) and `data.length > rb.remaining`, a `RangeError` is thrown.
+
+```js
+const rb = RingBuffer.create(5);
+rb.append([1, 2, 3, 4]);
+```
+
+If `attemptToFill` is `true` and the input does not completely fit, it writes as many bytes as fit and returns a slice containing the remaining items (or `undefined` if all bytes fit).
+
+```js
+const rb = RingBuffer.create(5);
+rb.append([1, 2, 3, 4]);
+const remaining = rb.append([5, 6, 7], true); // [6, 7]
+```
+
+### Read Bytes from a RingBuffer
+
+- `read()` reads a single byte (`0`–`255`) and advances the read index, or returns `undefined` if empty.
+- `blockingRead()` (intended for Worker threads) blocks using `Atomics.wait` until a byte is available or `eof` is signaled, returning `undefined` on EOF.
+- `readToHead()` is a generator yielding all currently unread bytes.
+
+```js
+const rb = RingBuffer.create(1024);
+rb.append([1, 2, 3, 4]);
+
+const first = rb.read(); // 1
+const rest = [...rb.readToHead()]; // [2, 3, 4]
+```
+
+### Signal EOF and Clear
+
+```js
+rb.eof = true;  // Wakes any blocked reader after remaining bytes are drained
+rb.clear();     // Resets read/write indices and clears EOF
 ```

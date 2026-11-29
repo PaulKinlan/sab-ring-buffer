@@ -1,143 +1,264 @@
-import RingBuffer from "./ringbuffer.js";
+import RingBuffer from './ringbuffer.js';
 
-const randGen = function*(maxItems = 10) {
-  const randMax = Math.floor(Math.random() * maxItems);
-  for (let i = 0; i <= randMax; i++) {
-    yield Math.floor(Math.random() * 100);
-  }
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+const elements = {
+  isolationBanner: document.getElementById('isolation-banner'),
+  metricIsolated: document.getElementById('metric-isolated'),
+  metricCapacity: document.getElementById('metric-capacity'),
+  metricUsage: document.getElementById('metric-usage'),
+  metricEof: document.getElementById('metric-eof'),
+  progress: document.getElementById('buffer-progress'),
+  progressLabelText: document.getElementById('progress-label-text'),
+  appendForm: document.getElementById('append-form'),
+  messageInput: document.getElementById('message-input'),
+  sendBtn: document.getElementById('send-btn'),
+  eofBtn: document.getElementById('eof-btn'),
+  resetBtn: document.getElementById('reset-btn'),
+  benchmarkBtn: document.getElementById('benchmark-btn'),
+  liveStatus: document.getElementById('live-status'),
+  eventLog: document.getElementById('event-log')
 };
 
-const gen = function*(maxItems = 10) {
-  for (let i = 0; i < maxItems; i++) {
-    yield Math.floor(Math.random() * 100);
+const logLines = [];
+let pollingRb = null;
+let pollingWorker = null;
+let benchmarkWorker = null;
+let benchmarkRunning = false;
+
+function appendLog(message) {
+  const timestamp = new Date().toLocaleTimeString('en-US', { hour12: false });
+  logLines.push(`[${timestamp}] ${message}`);
+  if (logLines.length > 60) {
+    logLines.shift();
   }
-};
-/*
-// Append Error test
-const rb1 = RingBuffer.create(6);
-rb1.append([1, 2, 3]);
-rb1.append([4, 5]);
-const rb1data = [...rb1.readToHead()];
-console.assert(rb1data.length == 5, "rb1 not the correct length");
-console.assert(rb1data[0] == 1, "rb1[0] not the correct value");
-
-const rb2 = RingBuffer.create(6);
-rb2.append([1, 2, 3]);
-rb2.append([4, 5, 6]);
-const rb2data = [...rb2.readToHead()];
-console.assert(rb2data.length == 6, "rb2 not the correct length");
-console.assert(rb2data[5] == 6, "rb2[5] not the correct value");
-
-const rb3 = RingBuffer.create(6);
-rb3.append([1, 2, 3]);
-rb3.append([4, 5]);
-let rb3data = [...rb3.readToHead()];
-console.assert(rb3data.length == 5, "rb1 not the correct length");
-console.assert(rb3data[4] == 5, "rb1 not the correct value");
-rb3.append([7, 8, 9]);
-rb3data = [...rb3.readToHead()];
-console.assert(rb3data.length == 3, "rb1 not the correct length");
-console.assert(rb3data[2] == 9, "rb1 not the correct value");
-
-// Append Error test
-const rbError = RingBuffer.create(5);
-rbError.append([1, 2, 3]);
-
-try {
-  rbError.append([4, 5, 6]);
-} catch (err) {
-  console.log("Expected exception.");
+  elements.eventLog.textContent = logLines.join('\n');
 }
 
-const rbFillMax = RingBuffer.create(5);
-rbFillMax.append([...gen(3)]);
-
-try {
-  const remaining = rbFillMax.append([...gen(10)], true);
-  console.assert(
-    remaining.length == 8,
-    "Not the correct number of elements remaining"
-  );
-} catch (err) {
-  console.error(err);
+function setStatus(message) {
+  elements.liveStatus.textContent = message;
 }
 
-// // Worker test
-// const rb = RingBuffer.create(50);
-
-// const worker = new Worker("worker.js", {
-//   type: "module"
-// });
-
-// worker.postMessage(rb.buffer);
-
-// setInterval(() => {
-//   const items = [...randGen(20)]
-//   console.log('setting sab from main thread', items)
-//   rb.append(items)
-// }, 500);
-
-// Blocking Read Worker test. And EOF.
-const rbBlocking = RingBuffer.create(50);
-
-const blockingWorkerEOF = new Worker("blocking-worker.js", {
-  type: "module",
-  name : "blockingWorkerEOF"
-});
-
-blockingWorkerEOF.postMessage(rbBlocking.buffer);
-const items = [];
-console.log("Blocking Worker", "EOF. setting sab from main thread", items);
-rbBlocking.append(items);
-
-setTimeout(() => {
-  rbBlocking.append([1, 2, 3, 4]);
-  rbBlocking.eof = true;
-}, 2000);
-
-const rbBlocking1 = RingBuffer.create(50);
-
-const blockingWorkerEOF1 = new Worker("blocking-worker.js", {
-  type: "module",
-  name : "blockingWorkerEOF1"
-});
-
-blockingWorkerEOF1.postMessage(rbBlocking1.buffer);
-const items1 = [5,6,7,8];
-console.log("Blocking Worker", "EOF. setting sab from main thread", items1);
-rbBlocking1.append(items1);
-
-setTimeout(() => {
-  rbBlocking1.append([1, 2, 3, 4]);
-  rbBlocking1.eof = true;
-}, 2000);
-
-*/
-
-// Throwing heaps of data at it....
-const rbBlockingFill = RingBuffer.create(10 * 1024);
-
-const rbWorkerBlockingFill = new Worker("blocking-worker.js", {
-  type: "module",
-  name : "rbWorkerBlockingFill"
-});
-
-rbWorkerBlockingFill.postMessage(rbBlockingFill.buffer);
-
-let maxCounter = 1 * 1024 * 1024;
-let counter = 0;
-const fillFunc = () => {
-  if (rbBlockingFill.remaining > 1000) {
-    rbBlockingFill.append([...gen(1000)]);
-    counter += 1000;
+function updateMetrics(rb) {
+  if (!rb) {
+    elements.metricCapacity.textContent = 'Unavailable';
+    elements.metricUsage.textContent = '—';
+    elements.metricEof.textContent = '—';
+    elements.progress.value = 0;
+    elements.progressLabelText.textContent = '0%';
+    return;
   }
-  
-  if (counter < maxCounter) {
-    setTimeout(fillFunc, 1);
-  }
-  else { 
-    rbBlockingFill.eof = true;
-  }
+
+  const used = rb.length;
+  const pct = rb.size > 0 ? Math.round((used / rb.size) * 100) : 0;
+  elements.metricCapacity.textContent = `${rb.size} B`;
+  elements.metricUsage.textContent = `${used} B / ${rb.remaining} B`;
+  elements.metricEof.textContent = rb.eof ? 'Yes' : 'No';
+  elements.progress.value = pct;
+  elements.progressLabelText.textContent = `${pct}%`;
 }
 
-setTimeout(fillFunc, 1);
+function disableControls() {
+  elements.sendBtn.disabled = true;
+  elements.eofBtn.disabled = true;
+  elements.resetBtn.disabled = true;
+  elements.benchmarkBtn.disabled = true;
+}
+
+function startPollingSession() {
+  if (pollingWorker) {
+    pollingWorker.terminate();
+  }
+
+  pollingRb = RingBuffer.create(256);
+  pollingWorker = new Worker('./worker.js', { type: 'module', name: 'polling-worker' });
+
+  pollingWorker.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg) return;
+
+    if (msg.type === 'data') {
+      const text = decoder.decode(new Uint8Array(msg.bytes));
+      appendLog(`Polling worker read ${msg.bytes.length} B: "${text}"`);
+      setStatus(`Polling worker received ${msg.bytes.length} bytes.`);
+      updateMetrics(pollingRb);
+    } else if (msg.type === 'eof') {
+      appendLog('Polling worker observed EOF and stopped.');
+      setStatus('Polling worker finished (EOF).');
+      elements.sendBtn.disabled = true;
+      elements.eofBtn.disabled = true;
+      updateMetrics(pollingRb);
+    } else if (msg.type === 'error') {
+      appendLog(`Polling worker error: ${msg.message}`);
+      setStatus(`Polling worker error: ${msg.message}`);
+    }
+  });
+
+  pollingWorker.addEventListener('error', (event) => {
+    appendLog(`Polling worker runtime error: ${event.message}`);
+    setStatus(`Polling worker runtime error: ${event.message}`);
+  });
+
+  pollingWorker.postMessage({ buffer: pollingRb.buffer, intervalMs: 50 });
+  elements.sendBtn.disabled = false;
+  elements.eofBtn.disabled = false;
+  updateMetrics(pollingRb);
+}
+
+function runBlockingBenchmark(totalBytes = 1024 * 1024, reportEvery = 250000) {
+  if (benchmarkRunning) return;
+  benchmarkRunning = true;
+  elements.benchmarkBtn.disabled = true;
+
+  if (benchmarkWorker) {
+    benchmarkWorker.terminate();
+  }
+
+  const bufferSize = 10 * 1024;
+  const rb = RingBuffer.create(bufferSize);
+  benchmarkWorker = new Worker('./blocking-worker.js', {
+    type: 'module',
+    name: 'rbWorkerBlockingFill'
+  });
+
+  let expectedChecksum = 0;
+  let written = 0;
+  const chunkSize = 1000;
+  const startTime = performance.now();
+
+  setStatus(`Running ${(totalBytes / 1024).toFixed(0)} KiB blocking-worker test…`);
+  appendLog(`Starting blocking worker test (${totalBytes} bytes across ${bufferSize} B SAB).`);
+
+  benchmarkWorker.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg) return;
+
+    if (msg.type === 'progress') {
+      appendLog(`Blocking worker progress: ${msg.count.toLocaleString()} bytes read`);
+    } else if (msg.type === 'done') {
+      const elapsedMs = Math.round(performance.now() - startTime);
+      const valid = msg.count === totalBytes && msg.checksum === expectedChecksum;
+      const summary = valid
+        ? `Verified ${msg.count.toLocaleString()} bytes in ${elapsedMs} ms (checksum 0x${msg.checksum.toString(16)}).`
+        : `Mismatch: expected ${totalBytes} bytes (0x${expectedChecksum.toString(16)}), got ${msg.count} (0x${msg.checksum.toString(16)}).`;
+      appendLog(`Blocking worker done: ${summary}`);
+      setStatus(summary);
+      benchmarkRunning = false;
+      elements.benchmarkBtn.disabled = false;
+      benchmarkWorker.terminate();
+      benchmarkWorker = null;
+    } else if (msg.type === 'error') {
+      appendLog(`Blocking worker error: ${msg.message}`);
+      setStatus(`Blocking worker error: ${msg.message}`);
+      benchmarkRunning = false;
+      elements.benchmarkBtn.disabled = false;
+    }
+  });
+
+  benchmarkWorker.addEventListener('error', (event) => {
+    appendLog(`Blocking worker runtime error: ${event.message}`);
+    setStatus(`Blocking worker runtime error: ${event.message}`);
+    benchmarkRunning = false;
+    elements.benchmarkBtn.disabled = false;
+  });
+
+  benchmarkWorker.postMessage({ buffer: rb.buffer, reportEvery });
+
+  const pump = () => {
+    while (written < totalBytes && rb.remaining > 0) {
+      const batchLen = Math.min(chunkSize, totalBytes - written, rb.remaining);
+      const batch = new Uint8Array(batchLen);
+      for (let i = 0; i < batchLen; i++) {
+        const val = (written + i) & 0xff;
+        batch[i] = val;
+        expectedChecksum = (expectedChecksum + val) >>> 0;
+      }
+      rb.append(batch);
+      written += batchLen;
+    }
+
+    if (written < totalBytes) {
+      setTimeout(pump, 1);
+    } else {
+      rb.eof = true;
+    }
+  };
+
+  setTimeout(pump, 0);
+}
+
+function init() {
+  const isIsolated = Boolean(window.crossOriginIsolated);
+  const hasSab = typeof SharedArrayBuffer !== 'undefined';
+
+  elements.metricIsolated.textContent = isIsolated ? 'Yes' : 'No';
+
+  if (!isIsolated || !hasSab) {
+    elements.isolationBanner.classList.add('status-error');
+    elements.isolationBanner.textContent =
+      'SharedArrayBuffer is unavailable because this page is not cross-origin isolated. '
+      + 'Serve with Cross-Origin-Opener-Policy: same-origin and Cross-Origin-Embedder-Policy: require-corp.';
+    setStatus('Cross-origin isolation required.');
+    appendLog('Cannot start workers: SharedArrayBuffer requires COOP/COEP headers.');
+    updateMetrics(null);
+    disableControls();
+    return;
+  }
+
+  elements.isolationBanner.classList.add('status-ok');
+  elements.isolationBanner.textContent =
+    'Cross-origin isolated: SharedArrayBuffer and Atomics are active.';
+
+  startPollingSession();
+
+  // Send an initial greeting so the live demo immediately demonstrates worker round-trip.
+  const initialBytes = encoder.encode('RingBuffer ready!');
+  pollingRb.append(initialBytes);
+  updateMetrics(pollingRb);
+
+  elements.appendForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!pollingRb) return;
+
+    const text = elements.messageInput.value;
+    if (!text) return;
+
+    try {
+      const bytes = encoder.encode(text);
+      const overflow = pollingRb.append(bytes, true);
+      updateMetrics(pollingRb);
+
+      if (overflow && overflow.length > 0) {
+        appendLog(`Wrote ${bytes.length - overflow.length} B; ${overflow.length} B did not fit yet.`);
+        setStatus(`Buffer full: wrote ${bytes.length - overflow.length} of ${bytes.length} bytes.`);
+      } else {
+        appendLog(`Main thread appended ${bytes.length} B: "${text}"`);
+        setStatus(`Appended ${bytes.length} bytes to RingBuffer.`);
+      }
+    } catch (error) {
+      appendLog(`Append failed: ${error.message}`);
+      setStatus(`Append failed: ${error.message}`);
+    }
+  });
+
+  elements.eofBtn.addEventListener('click', () => {
+    if (!pollingRb) return;
+    pollingRb.eof = true;
+    updateMetrics(pollingRb);
+    appendLog('Main thread signaled EOF.');
+    setStatus('Signaled EOF to polling worker.');
+  });
+
+  elements.resetBtn.addEventListener('click', () => {
+    startPollingSession();
+    appendLog('Reset polling RingBuffer and restarted worker.');
+    setStatus('RingBuffer reset and ready.');
+  });
+
+  elements.benchmarkBtn.addEventListener('click', () => {
+    runBlockingBenchmark(1024 * 1024, 250000);
+  });
+}
+
+init();
