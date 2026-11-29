@@ -1,0 +1,26 @@
+{
+  "name": "sab-ring-buffer",
+  "version": "1.0.0",
+  "description": "Single-producer single-consumer RingBuffer backed by a SharedArrayBuffer and Atomics",
+  "type": "module",
+  "main": "ringbuffer.js",
+  "exports": {
+    ".": "./ringbuffer.js"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check ringbuffer.js server.js script.js worker.js blocking-worker.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "SharedArrayBuffer",
+    "Atomics",
+    "ring-buffer",
+    "web-workers"
+  ],
+  "license": "Apache-2.0"
+}

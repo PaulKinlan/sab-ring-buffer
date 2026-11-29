@@ -1,22 +1,107 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-    <title>Ring Buffer Demo!</title>
     <meta charset="utf-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-
-    <!-- import the webpage's stylesheet -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SharedArrayBuffer Ring Buffer Demo</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%231d4ed8'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/style.css" />
-
-    <!-- import the webpage's javascript file -->
-    <script src="/script.js" type="module" defer></script>
+    <script src="/script.js" type="module"></script>
   </head>
   <body>
-    <h1>Hi there!</h1>
+    <a href="#content" class="skip-link visually-hidden">Skip to main content</a>
 
-    <p>
-     Check the console!
-    </p>
+    <header class="site-header">
+      <div class="container">
+        <h1>SharedArrayBuffer Ring Buffer</h1>
+        <p class="subtitle">
+          Single-producer, single-consumer lock-free byte ring buffer using
+          <code>SharedArrayBuffer</code> and <code>Atomics.wait</code> / <code>Atomics.notify</code>.
+        </p>
+      </div>
+    </header>
+
+    <main id="content" class="container" tabindex="-1">
+      <section aria-labelledby="status-heading" class="card">
+        <h2 id="status-heading">Environment &amp; Buffer Status</h2>
+        <div id="isolation-banner" class="banner" role="status" aria-live="polite">
+          Checking cross-origin isolation and <code>SharedArrayBuffer</code> support…
+        </div>
+
+        <dl class="metrics-grid">
+          <div class="metric">
+            <dt>Cross-Origin Isolated</dt>
+            <dd id="metric-isolated">—</dd>
+          </div>
+          <div class="metric">
+            <dt>Capacity</dt>
+            <dd id="metric-capacity">—</dd>
+          </div>
+          <div class="metric">
+            <dt>Used / Remaining</dt>
+            <dd id="metric-usage">—</dd>
+          </div>
+          <div class="metric">
+            <dt>EOF Reached</dt>
+            <dd id="metric-eof">—</dd>
+          </div>
+        </dl>
+
+        <div class="progress-group">
+          <label for="buffer-progress">Buffer occupancy (<span id="progress-label-text">0%</span>)</label>
+          <progress id="buffer-progress" max="100" value="0"></progress>
+        </div>
+      </section>
+
+      <section aria-labelledby="controls-heading" class="card">
+        <h2 id="controls-heading">Interactive Worker Stream</h2>
+        <p class="section-copy">
+          Append UTF-8 bytes from the main thread to a shared ring buffer consumed by
+          <code>worker.js</code> (polling) or <code>blocking-worker.js</code> (blocking via <code>Atomics.wait</code>).
+        </p>
+
+        <form id="append-form" class="append-form">
+          <div class="field-group">
+            <label for="message-input">Message to write into the RingBuffer</label>
+            <input
+              id="message-input"
+              name="message"
+              type="text"
+              value="Hello from SharedArrayBuffer!"
+              required
+              autocomplete="off"
+            />
+          </div>
+          <div class="actions-row">
+            <button id="send-btn" type="submit" class="primary">Append to Polling Worker</button>
+            <button id="eof-btn" type="button">Signal EOF</button>
+            <button id="reset-btn" type="button">Reset Buffer</button>
+          </div>
+        </form>
+
+        <hr class="divider" />
+
+        <div class="actions-row">
+          <button id="benchmark-btn" type="button" class="primary">
+            Run 1 MiB Blocking Worker Stress Test
+          </button>
+        </div>
+      </section>
+
+      <section aria-labelledby="output-heading" class="card">
+        <h2 id="output-heading">Worker Output &amp; Event Log</h2>
+        <p id="live-status" class="status-line" role="status" aria-live="polite">
+          Initializing demo…
+        </p>
+        <pre tabindex="0" class="log-panel"><code id="event-log">Waiting for worker events…</code></pre>
+      </section>
+    </main>
+
+    <footer class="site-footer container">
+      <p>
+        Requires <code>Cross-Origin-Opener-Policy: same-origin</code> and
+        <code>Cross-Origin-Embedder-Policy: require-corp</code> headers.
+      </p>
+    </footer>
   </body>
 </html>
